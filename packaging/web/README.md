@@ -14,57 +14,55 @@ There is no server-side code. Upload the folder's contents anywhere that serves 
 
 ## Docker
 
-> The Docker recipe (`Dockerfile`, `.dockerignore`, `packaging/web/nginx.conf`) is
+> The Docker recipe (`Dockerfile`, `.dockerignore`, and `Caddyfile`) is
 > **community-maintained**: it is not built in CI or used for releases, so it can lag behind the
 > official web build above. Fixes are welcome.
 
-From the repository root (Docker is the only build prerequisite):
-
-```sh
-docker build --load -t vectorcraft-web:local .
-docker run -d --name vectorcraft-web --restart unless-stopped \
-  -p 8080:8080 vectorcraft-web:local
-```
-
-Open **http://localhost:8080/**. The multi-stage `Dockerfile` builds the existing Rust/Wasm
-app with Trunk, then copies only the static site into NGINX.
-
-### Docker Compose
-
-If you prefer Compose, run these commands from the repository root. Docker Compose builds the
-image from the local source tree, publishes port `8080`, and restarts the container unless it
-has been explicitly stopped:
+From the repository root, run:
 
 ```sh
 docker compose up --build -d
 ```
 
-Open **http://localhost:8080/** to use VectorCraft. To check the service status and health check:
+Open **http://localhost:8080/**. Docker Compose builds one image containing the compiled
+VectorCraft static site and a small Caddy HTTP server. Rust and Trunk are used only during the
+image build and are not included in the final runtime image.
+
+Check status and logs:
 
 ```sh
 docker compose ps
-docker compose logs -f vectorcraft-web
+docker compose logs -f vectorcraft
 ```
 
-Stop and remove the container with:
+Stop and remove the container:
 
 ```sh
 docker compose down
 ```
 
-The included `compose.yaml` (and `docker-compose.yml`) uses the local image name `vectorcraft-web:local` and maps host port
-`8080` to container port `8080`. If port 8080 is already in use, set `PORT=8081` (e.g. `PORT=8081 docker compose up -d`) or change the host side of the
-mapping in `compose.yaml`, for example `"8081:8080"`, and then
-open **http://localhost:8081/**. The first build downloads the Rust and WebAssembly toolchain
-and dependencies, so it can take several minutes. The
-runtime runs as the `nginx` user on port **8080**, with a `/healthz` endpoint and Docker
-health check. It serves precompressed gzip assets, the Wasm MIME type, immutable hashed
-assets, and an HTML page that revalidates after deployments. No Rust installation, Node.js,
-database, GPU passthrough, or document volume is needed on the host.
+The included `compose.yaml` builds the image locally as `vectorcraft:local`, publishes port
+`8080`, and restarts the container unless it has been explicitly stopped. If port 8080 is
+already in use, set `PORT=8081` (for example, `PORT=8081 docker compose up --build -d`) and
+open **http://localhost:8081/**.
 
-The first build downloads Rust dependencies and Trunk's Wasm tools and can take several
-minutes. Subsequent builds reuse Cargo caches. The builder supports Linux amd64 and arm64;
-the default Rust version is the stable release CI used when the `Dockerfile` was last updated.
+The first build downloads the Rust and WebAssembly toolchain and dependencies, so it can take
+several minutes. Subsequent builds reuse Cargo caches. The builder supports Linux amd64 and
+arm64. The final container runs Caddy as an unprivileged user, has a read-only root filesystem,
+drops Linux capabilities, and exposes a health check at `/healthz`. It serves precompressed
+gzip assets, the WebAssembly MIME type, long-lived caching for fingerprinted assets, and an
+HTML page that revalidates after deployments.
+
+No Rust installation, Node.js, database, GPU passthrough, persistent volume, or reverse proxy
+is required on the host. Artwork and preferences are handled by the browser; export files are
+downloaded by the browser.
+
+You can also build and run the image without Compose:
+
+```sh
+docker build --load -t vectorcraft:local .
+docker run -d --name vectorcraft --restart unless-stopped -p 8080:8080 vectorcraft:local
+```
 
 ## Any path works
 
@@ -77,7 +75,7 @@ hash, so they can be cached forever. Only `index.html` needs revalidation.
 
 - **MIME type:** serve `.wasm` as `application/wasm`. Browsers refuse to stream-compile it under
   any other type, and the app then loads slowly or not at all. Serve `.js` as `text/javascript`.
-  Most hosts already do both. For nginx, check that `mime.types` has `application/wasm wasm;`.
+  Most hosts already do both.
 - **Compression:** turn on gzip or Brotli for `.wasm`, `.js` and `.html`. That takes the
   download from about 13 MB to about 5 MB. You can also precompress (`brotli -k *.wasm`) and let
   the server send `Content-Encoding: br`.
@@ -90,36 +88,19 @@ hash, so they can be cached forever. Only `index.html` needs revalidation.
   COEP `require-corp`, also send `Cross-Origin-Resource-Policy: same-origin` (or `cross-origin`
   when the files live on a CDN) on the app's files.
 
-nginx example:
+Nginx example:
 
 ```nginx
 location /vectorcraft/ {
     types { application/wasm wasm; text/javascript js; text/html html; }
     gzip on;
     gzip_types application/wasm text/javascript text/html;
-    location ~* \.(wasm|js)$ { add_header Cache-Control "public, max-age=31536000, immutable"; }
-    location ~* index\.html$ { add_header Cache-Control "no-cache"; }
+    location ~* \\.(wasm|js)$ { add_header Cache-Control "public, max-age=31536000, immutable"; }
+    location ~* index\\.html$ { add_header Cache-Control "no-cache"; }
 }
 ```
 
 Local test: `python3 -m http.server 8765` inside the folder, then open http://localhost:8765/.
-
-## Browser requirements
-
-The wasm is built with WebAssembly SIMD (`-C target-feature=+simd128`, `.cargo/config.toml`,
-#2786), so it needs a browser that has it:
-
-| Browser | First version |
-|---|---|
-| Chrome, Edge | 91 |
-| Firefox | 89 |
-| Safari (macOS and iOS/iPadOS) | 16.4 |
-
-Source: caniuse `wasm-simd` and the WebAssembly feature table (webassembly.org/features). An older
-browser can't compile the module. There is no fallback build and no message: the page stays on
-"Loading VectorCraft..." and the console shows a WebAssembly compile error. The app also needs
-WebGPU or WebGL2 (see "Renderer selection" below). If you must serve older browsers, put a
-version check in front of the app on your own page.
 
 ## Fonts folder
 
