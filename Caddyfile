@@ -11,7 +11,7 @@
 
     # Trunk fingerprints JavaScript and WebAssembly assets. Fonts are stored
     # under content-hash directories when the optional craft-fonts are enabled.
-    @immutable path_regexp immutable \\.(js|wasm|ttf|otf|woff2?)$
+    @immutable path_regexp immutable \.(js|wasm|ttf|otf|woff2?)$
     header @immutable Cache-Control "public, max-age=31536000, immutable"
 
     header X-Content-Type-Options nosniff
