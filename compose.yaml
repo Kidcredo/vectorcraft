@@ -1,9 +1,16 @@
 services:
-  vectorcraft-web:
+  vectorcraft:
     build:
       context: .
-    image: vectorcraft-web:local
-    container_name: vectorcraft-web
+    image: vectorcraft:local
+    container_name: vectorcraft
     restart: unless-stopped
     ports:
       - "${PORT:-8080}:8080"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m,uid=10001,gid=10001
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
